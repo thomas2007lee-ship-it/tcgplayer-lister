@@ -149,9 +149,19 @@ class TCGPlayerClient {
   }
 
   // Create a seller listing
-  async createListing(listingData) {
-    // TCGPlayer seller API — requires approved seller account
-    return await this.post('/inventory', listingData);
+  async createListing(productId, { condition, price, quantity = 1, language = 'English' }) {
+    // TCGPlayer Inventory API
+    const response = await this.post('/inventory', {
+      body: [{
+        productId: productId,
+        skuId: null, // TCGPlayer will match based on condition + printing
+        condition: condition, // "Near Mint", "Lightly Played", etc.
+        printing: language === 'English' ? 'Normal' : language,
+        quantity: quantity,
+        price: price,
+      }],
+    });
+    return response;
   }
 
   // Get seller profile / verify seller status

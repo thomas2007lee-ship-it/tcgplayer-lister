@@ -2,41 +2,40 @@ const Anthropic = require('@anthropic-ai/sdk');
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
-async function identifyCard(base64Image, mimeType = 'image/jpeg') {
-  const prompt = `You are an expert trading card grader and identifier. Analyze this trading card image carefully.
+async function identifyCards(base64Image, mimeType = 'image/jpeg') {
+  const prompt = `You are an expert trading card identifier. Analyze this image and identify EVERY trading card visible.
 
-Return ONLY a valid JSON object with no markdown, no code blocks, no extra text:
-{
-  "game": "Pokemon|MTG|Yu-Gi-Oh!|Flesh and Blood|Lorcana|One Piece|Other",
-  "cardName": "exact card name as printed on the card",
-  "setName": "expansion or set name (e.g. Scarlet & Violet - Paldea Evolved)",
-  "setCode": "short set code if visible (e.g. PAL, SVI, M21)",
-  "cardNumber": "number as printed (e.g. 123/193 or SV001/SV122)",
-  "rarity": "Common|Uncommon|Rare|Holo Rare|Reverse Holo|Ultra Rare|Secret Rare|Full Art|Alt Art|Rainbow Rare|Gold Rare|Mythic Rare|Rare Holo V|Rare Holo VMAX|Illustration Rare|Special Illustration Rare",
-  "condition": "Near Mint|Lightly Played|Moderately Played|Heavily Played|Damaged",
-  "foil": true or false,
-  "reverseHolo": true or false,
-  "firstEdition": true or false,
-  "shadowless": true or false,
-  "language": "English|Japanese|Korean|Chinese|French|German|Italian|Spanish|Portuguese",
-  "variant": "any special variant like 'Prerelease Stamp', 'Judge Promo', 'Theme Deck', null if standard",
-  "conditionNotes": "specific visible issues: whitening on edges, surface scratches, creases, print lines, ink spots — be specific or say 'No visible damage'",
-  "confidence": 0.0 to 1.0,
-  "identificationNotes": "any uncertainty or caveats about the identification"
-}
+For EACH card found, return a JSON object with:
+- game: "Pokemon" | "Magic: The Gathering" | "Yu-Gi-Oh!" | "One Piece" | "Dragon Ball" | "Lorcana" | "Other"
+- cardName: exact card name as printed
+- setName: full expansion/set name
+- setCode: 3-4 letter set code if visible (e.g., "SVI", "PAL", "LOB")
+- cardNumber: number as printed (e.g., "123/193", "SWSH123")
+- rarity: "Common" | "Uncommon" | "Rare" | "Holo Rare" | "Ultra Rare" | "Secret Rare" | "Art Rare" | "Special Art Rare" | "Illustration Rare" | "Hyper Rare" | "Full Art"
+- condition: "Near Mint" | "Lightly Played" | "Moderately Played" | "Heavily Played" | "Damaged"
+- conditionNotes: specific observations (whitening on edges, scratches, centering issues, etc.)
+- foil: true/false (look for holographic patterns, rainbow sheen)
+- reverseHolo: true/false (for Pokemon — body is holo but art is not)
+- firstEdition: true/false (Yu-Gi-Oh! — look for "1st Edition" stamp)
+- language: "English" | "Japanese" | "Korean" | "Chinese" | "French" | "German" | "Italian" | "Spanish" | "Portuguese"
+- position: "top-left" | "top-center" | "top-right" | "middle-left" | "center" | "middle-right" | "bottom-left" | "bottom-center" | "bottom-right" | or just describe position
+- confidence: 0.0-1.0
 
-Condition grading guide:
-- Near Mint (NM): Nearly perfect, minimal to no wear
-- Lightly Played (LP): Minor edge wear, very light scuffs, no creases
-- Moderately Played (MP): Noticeable edge wear, light scuffs, minor creases
-- Heavily Played (HP): Heavy wear, significant creases or scuffs
-- Damaged (D): Severe damage, tears, heavy creases, writing
+IMPORTANT recognition tips:
+- Look at the SET SYMBOL (usually bottom right of art or bottom of card) to identify the expansion
+- Look for the CARD NUMBER (usually bottom left or bottom right)
+- Check RARITY by the set symbol color: circle=Common, diamond=Uncommon, star=Rare, star+holo=Ultra Rare
+- For Pokemon: check if it's V, VMAX, VSTAR, ex, GX, EX, Full Art, Alt Art, Trainer Gallery
+- For MTG: check card frame style, mana cost, set symbol shape
+- For Yu-Gi-Oh!: check if 1st Edition, Limited Edition, Unlimited
+- For condition: zoom into edges for whitening, surface for scratches, centering of art within border
 
-Be as specific as possible about the set and printing. For Pokemon, include the exact set name. For MTG, include the set edition. For Yu-Gi-Oh!, note if it's 1st Edition, Unlimited, or Limited.`;
+Return a JSON array of ALL cards found: { "cards": [...], "totalFound": N }
+If only one card is visible, still return an array with one element.`;
 
   const response = await client.messages.create({
     model: 'claude-sonnet-4-6',
-    max_tokens: 1024,
+    max_tokens: 4096,
     messages: [
       {
         role: 'user',
@@ -59,25 +58,37 @@ Be as specific as possible about the set and printing. For Pokemon, include the 
   });
 
   const text = response.content[0].text.trim();
-
-  // Strip markdown code blocks if Claude wrapped it anyway
   const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
 
-  let card;
+  let result;
   try {
-    card = JSON.parse(cleaned);
+    result = JSON.parse(cleaned);
   } catch (e) {
     throw new Error(`Card identification failed to parse: ${text.substring(0, 200)}`);
   }
 
-  // Normalize boolean fields that might come back as strings
-  card.foil = Boolean(card.foil);
-  card.reverseHolo = Boolean(card.reverseHolo);
-  card.firstEdition = Boolean(card.firstEdition);
-  card.shadowless = Boolean(card.shadowless);
-  card.confidence = parseFloat(card.confidence) || 0;
+  // Handle if Claude returned a flat array or single card
+  if (Array.isArray(result)) {
+    result = { cards: result, totalFound: result.length };
+  } else if (result.cardName) {
+    result = { cards: [result], totalFound: 1 };
+  }
 
-  return card;
+  if (!result.cards || !Array.isArray(result.cards)) {
+    throw new Error('Unexpected response format from card identification');
+  }
+
+  // Normalize boolean fields on each card
+  result.cards = result.cards.map(card => ({
+    ...card,
+    foil: Boolean(card.foil),
+    reverseHolo: Boolean(card.reverseHolo),
+    firstEdition: Boolean(card.firstEdition),
+    confidence: parseFloat(card.confidence) || 0,
+  }));
+
+  result.totalFound = result.cards.length;
+  return result;
 }
 
-module.exports = { identifyCard };
+module.exports = { identifyCards };

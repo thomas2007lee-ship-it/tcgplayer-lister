@@ -1,38 +1,38 @@
 /* ── TCGPlayer Lister — Frontend Logic ────────────────────────────────────── */
 
 const LOADING_MESSAGES = [
-  ['Scanning card...', ''],
-  ['Identifying card...', 'Analyzing artwork, set symbol, card text...'],
-  ['Checking rarity...', 'Looking for holo patterns and set indicators...'],
+  ['Analyzing photo...', ''],
+  ['Identifying cards...', 'Looking at set symbols, card names, numbers...'],
+  ['Checking rarity...', 'Inspecting holo patterns and set indicators...'],
   ['Looking up prices...', 'Searching TCGPlayer database...'],
-  ['Calculating best price...', 'Comparing low, median, and market data...'],
-  ['Almost done...', 'Preparing your listing...'],
+  ['Almost done...', 'Calculating best prices...'],
 ];
 
-let currentCardData = null;
-let currentPricingData = null;
+let identifiedCards = [];  // [{card, pricing, smartPrice}, ...]
+let editingIdx = -1;
 let loadingStep = 0;
 let loadingTimer = null;
 
 // ── DOM refs ──────────────────────────────────────────────────────────────────
-const fileInput       = document.getElementById('fileInput');
-const previewSection  = document.getElementById('previewSection');
-const cameraSection   = document.getElementById('cameraSection');
-const loadingSection  = document.getElementById('loadingSection');
-const resultsSection  = document.getElementById('resultsSection');
-const previewImg      = document.getElementById('previewImg');
-const loadingMsg      = document.getElementById('loadingMsg');
-const loadingSteps    = document.getElementById('loadingSteps');
-const retakeBtn       = document.getElementById('retakeBtn');
-const testModeToggle  = document.getElementById('testMode');
-const testModeNotice  = document.getElementById('testModeNotice');
-const postBtn         = document.getElementById('postBtn');
-const postBtnLabel    = document.getElementById('postBtnLabel');
-const toast           = document.getElementById('toast');
-const refreshPriceBtn = document.getElementById('refreshPriceBtn');
+const fileInput      = document.getElementById('fileInput');
+const previewSection = document.getElementById('previewSection');
+const cameraSection  = document.getElementById('cameraSection');
+const loadingSection = document.getElementById('loadingSection');
+const resultsSection = document.getElementById('resultsSection');
+const previewImg     = document.getElementById('previewImg');
+const loadingMsg     = document.getElementById('loadingMsg');
+const loadingSteps   = document.getElementById('loadingSteps');
+const retakeBtn      = document.getElementById('retakeBtn');
+const testModeToggle = document.getElementById('testMode');
+const testModeNotice = document.getElementById('testModeNotice');
+const postBtn        = document.getElementById('postBtn');
+const postBtnLabel   = document.getElementById('postBtnLabel');
+const toast          = document.getElementById('toast');
+const editPanel      = document.getElementById('editPanel');
+const cardListEl     = document.getElementById('cardList');
 
-// Field refs
-const fields = {
+// Edit panel field refs
+const ef = {
   game:           document.getElementById('fieldGame'),
   cardName:       document.getElementById('fieldCardName'),
   setName:        document.getElementById('fieldSetName'),
@@ -43,45 +43,36 @@ const fields = {
   foil:           document.getElementById('fieldFoil'),
   reverseHolo:    document.getElementById('fieldReverseHolo'),
   firstEdition:   document.getElementById('fieldFirstEdition'),
-  shadowless:     document.getElementById('fieldShadowless'),
   conditionNotes: document.getElementById('fieldConditionNotes'),
-  quantity:       document.getElementById('fieldQuantity'),
-  notes:          document.getElementById('fieldNotes'),
-  listingPrice:   document.getElementById('listingPrice'),
+  price:          document.getElementById('fieldEditPrice'),
 };
 
 // ── Event listeners ───────────────────────────────────────────────────────────
 fileInput.addEventListener('change', handleFileSelected);
 retakeBtn.addEventListener('click', resetToCamera);
 postBtn.addEventListener('click', handlePost);
-refreshPriceBtn.addEventListener('click', handleRefreshPrice);
 testModeToggle.addEventListener('change', updateTestModeUI);
-fields.condition.addEventListener('change', handleConditionChange);
-
-// Auto-update price when user changes condition
-fields.condition.addEventListener('change', () => {
-  if (currentPricingData) {
-    const smart = calculateClientSidePrice(currentPricingData, getFormData());
-    if (smart) applySmartPrice(smart);
-  }
+document.getElementById('closeEditBtn').addEventListener('click', closeEdit);
+document.getElementById('saveEditBtn').addEventListener('click', saveEdit);
+cardListEl.addEventListener('change', (e) => {
+  if (e.target.classList.contains('card-cb')) updatePostButton();
 });
 
 // ── File selection ────────────────────────────────────────────────────────────
 function handleFileSelected(e) {
   const file = e.target.files[0];
   if (!file) return;
-
   const reader = new FileReader();
   reader.onload = (ev) => {
     previewImg.src = ev.target.result;
     showSection('preview');
-    analyzeCard(file);
+    analyzePhoto(file);
   };
   reader.readAsDataURL(file);
 }
 
-// ── Analyze card (identify + price) ──────────────────────────────────────────
-async function analyzeCard(file) {
+// ── Analyze photo ─────────────────────────────────────────────────────────────
+async function analyzePhoto(file) {
   showSection('loading');
   startLoadingAnimation();
 
@@ -89,24 +80,14 @@ async function analyzeCard(file) {
   formData.append('card', file);
 
   try {
-    const resp = await fetch('/api/analyze', {
-      method: 'POST',
-      body: formData,
-    });
-
+    const resp = await fetch('/api/analyze', { method: 'POST', body: formData });
     const data = await resp.json();
-
     stopLoadingAnimation();
 
-    if (!resp.ok || !data.success) {
-      throw new Error(data.error || 'Analysis failed');
-    }
+    if (!resp.ok || !data.success) throw new Error(data.error || 'Analysis failed');
 
-    currentCardData = data.card;
-    currentPricingData = data.pricing;
-
-    populateCardFields(data.card);
-    populatePricingPanel(data.pricing, data.smartPrice);
+    identifiedCards = data.cards;
+    renderCardList();
     showSection('results');
 
   } catch (err) {
@@ -116,175 +97,191 @@ async function analyzeCard(file) {
   }
 }
 
-// ── Refresh price ─────────────────────────────────────────────────────────────
-async function handleRefreshPrice() {
-  refreshPriceBtn.textContent = '⏳ Looking up...';
-  refreshPriceBtn.disabled = true;
+// ── Render the review checklist ───────────────────────────────────────────────
+function renderCardList() {
+  const n = identifiedCards.length;
+  document.getElementById('reviewTitle').textContent = `${n} Card${n !== 1 ? 's' : ''} Found`;
 
-  try {
-    const resp = await fetch('/api/price', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(getFormData()),
-    });
+  const total = identifiedCards.reduce((sum, { smartPrice }) =>
+    sum + (smartPrice?.suggestedPrice || 0), 0);
+  document.getElementById('totalValue').textContent =
+    total > 0 ? `Total: $${total.toFixed(2)}` : '';
 
-    const data = await resp.json();
+  cardListEl.innerHTML = identifiedCards.map(({ card, smartPrice }, idx) => {
+    const price = smartPrice?.suggestedPrice?.toFixed(2) || '';
+    const flags = [
+      card.foil && 'Foil',
+      card.reverseHolo && 'Rev.Holo',
+      card.firstEdition && '1st Ed.',
+    ].filter(Boolean).join(' · ');
+    const metaParts = [card.setName, card.cardNumber, flags].filter(Boolean);
+    const meta = metaParts.join(' · ');
 
-    if (!resp.ok || !data.success) throw new Error(data.error || 'Price lookup failed');
+    return `<div class="card-row" id="card-row-${idx}">
+      <label class="card-row-check">
+        <input type="checkbox" class="card-cb" id="cb-${idx}" checked />
+      </label>
+      <div class="card-row-info">
+        <div class="card-row-name">${escHtml(card.cardName || 'Unknown')}</div>
+        ${meta ? `<div class="card-row-meta">${escHtml(meta)}</div>` : ''}
+      </div>
+      <span class="card-cond ${condClass(card.condition)}">${condAbbrev(card.condition)}</span>
+      <div class="card-row-price">${price ? '$' + price : '—'}</div>
+      <button class="btn-edit-card" onclick="openEdit(${idx})" title="Edit card">✏️</button>
+    </div>`;
+  }).join('');
 
-    currentPricingData = data.pricing;
-    populatePricingPanel(data.pricing, data.smartPrice);
-    showToast('Prices updated', 'success');
-
-  } catch (err) {
-    showToast('Price lookup failed: ' + err.message, 'error');
-  } finally {
-    refreshPriceBtn.textContent = '🔄 Refresh Price Lookup';
-    refreshPriceBtn.disabled = false;
-  }
+  updatePostButton();
 }
 
-// ── Populate card identification fields ───────────────────────────────────────
-function populateCardFields(card) {
-  setSelectValue(fields.game, card.game);
-  fields.cardName.value         = card.cardName || '';
-  fields.setName.value          = card.setName || '';
-  fields.cardNumber.value       = card.cardNumber || '';
-  setSelectValue(fields.rarity, card.rarity);
-  setSelectValue(fields.condition, card.condition);
-  setSelectValue(fields.language, card.language || 'English');
-  fields.foil.checked           = Boolean(card.foil);
-  fields.reverseHolo.checked    = Boolean(card.reverseHolo);
-  fields.firstEdition.checked   = Boolean(card.firstEdition);
-  fields.shadowless.checked     = Boolean(card.shadowless);
-  fields.conditionNotes.value   = card.conditionNotes || '';
+function condAbbrev(c) {
+  return ({
+    'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP',
+    'Heavily Played': 'HP', 'Damaged': 'D',
+  })[c] || c || 'NM';
+}
 
-  // Set confidence badge
-  const badge = document.getElementById('confidenceBadge');
-  const conf = parseFloat(card.confidence) || 0;
-  if (conf >= 0.8) {
-    badge.textContent = `${Math.round(conf * 100)}% confident`;
-    badge.className = 'confidence-badge high';
-  } else if (conf >= 0.5) {
-    badge.textContent = `${Math.round(conf * 100)}% confident`;
-    badge.className = 'confidence-badge medium';
+function condClass(c) {
+  return ({
+    'Near Mint': 'cond-nm', 'Lightly Played': 'cond-lp', 'Moderately Played': 'cond-mp',
+    'Heavily Played': 'cond-hp', 'Damaged': 'cond-d',
+  })[c] || 'cond-nm';
+}
+
+function escHtml(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function updatePostButton() {
+  const checkboxes = document.querySelectorAll('.card-cb');
+  const checkedIdxs = Array.from(checkboxes)
+    .map((cb, i) => cb.checked ? i : -1)
+    .filter(i => i >= 0);
+  const total = checkedIdxs.reduce((sum, i) =>
+    sum + (identifiedCards[i]?.smartPrice?.suggestedPrice || 0), 0);
+
+  if (checkedIdxs.length === 0) {
+    postBtnLabel.textContent = 'List All Selected';
   } else {
-    badge.textContent = conf > 0 ? `${Math.round(conf * 100)}% confident` : 'Low confidence';
-    badge.className = 'confidence-badge low';
+    postBtnLabel.textContent = `List ${checkedIdxs.length} Selected${total > 0 ? '  ·  $' + total.toFixed(2) : ''}`;
   }
 }
 
-// ── Populate pricing panel ────────────────────────────────────────────────────
-function populatePricingPanel(pricing, smartPrice) {
-  document.getElementById('priceLow').textContent    = pricing.tcgLowFormatted    || '—';
-  document.getElementById('priceMedian').textContent = pricing.tcgMedianFormatted || '—';
-  document.getElementById('priceMarket').textContent = pricing.tcgMarketFormatted || '—';
-  document.getElementById('priceHigh').textContent   = pricing.tcgHighFormatted   || '—';
+// ── Edit panel ────────────────────────────────────────────────────────────────
+function openEdit(idx) {
+  editingIdx = idx;
+  const { card, smartPrice } = identifiedCards[idx];
 
-  const sourceBadge = document.getElementById('sourceBadge');
-  if (pricing.source === 'tcgplayer_api') {
-    sourceBadge.textContent = 'API';
-  } else if (pricing.source === 'tcgplayer_scrape') {
-    sourceBadge.textContent = 'Web';
-  } else if (pricing.source === 'not_found') {
-    sourceBadge.textContent = 'Not Found';
-  } else {
-    sourceBadge.textContent = pricing.source || '?';
-  }
+  setSelectValue(ef.game, card.game);
+  ef.cardName.value       = card.cardName || '';
+  ef.setName.value        = card.setName || '';
+  ef.cardNumber.value     = card.cardNumber || '';
+  setSelectValue(ef.rarity, card.rarity);
+  setSelectValue(ef.condition, card.condition);
+  setSelectValue(ef.language, card.language || 'English');
+  ef.foil.checked         = Boolean(card.foil);
+  ef.reverseHolo.checked  = Boolean(card.reverseHolo);
+  ef.firstEdition.checked = Boolean(card.firstEdition);
+  ef.conditionNotes.value = card.conditionNotes || '';
+  ef.price.value          = smartPrice?.suggestedPrice?.toFixed(2) || '';
 
-  if (smartPrice) {
-    applySmartPrice(smartPrice);
-  } else if (!pricing.tcgMedian && !pricing.tcgMarket && !pricing.tcgLow) {
-    document.getElementById('priceExplanation').textContent =
-      'No TCGPlayer data found — enter price manually';
-  }
-
-  // TCGPlayer link
-  if (pricing.url) {
-    const urlWrap = document.getElementById('tcgUrlWrap');
-    const urlLink = document.getElementById('tcgUrl');
-    urlWrap.style.display = 'block';
-    urlLink.href = pricing.url;
-    urlLink.textContent = `View "${pricing.productName || fields.cardName.value}" on TCGPlayer →`;
-  }
+  editPanel.classList.remove('hidden');
+  editPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
-function applySmartPrice(smart) {
-  fields.listingPrice.value = smart.suggestedPrice.toFixed(2);
-  document.getElementById('priceExplanation').textContent =
-    smart.explanation + (smart.priceRange ? ` (${smart.priceRange})` : '');
+function closeEdit() {
+  editPanel.classList.add('hidden');
+  editingIdx = -1;
 }
 
-// ── Client-side price recalc when condition changes ───────────────────────────
-function calculateClientSidePrice(pricing, cardData) {
-  const medians = [pricing.foilMedian, pricing.tcgMedian, pricing.foilMarket, pricing.tcgMarket, pricing.tcgLow];
-  const base = medians.find(v => v && v > 0);
-  if (!base) return null;
+function saveEdit() {
+  if (editingIdx < 0) return;
+  const entry = identifiedCards[editingIdx];
 
-  const discounts = {
-    'Near Mint': 1.0,
-    'Lightly Played': 0.80,
-    'Moderately Played': 0.64,
-    'Heavily Played': 0.40,
-    'Damaged': 0.25,
+  entry.card = {
+    ...entry.card,
+    game:           ef.game.value,
+    cardName:       ef.cardName.value,
+    setName:        ef.setName.value,
+    cardNumber:     ef.cardNumber.value,
+    rarity:         ef.rarity.value,
+    condition:      ef.condition.value,
+    language:       ef.language.value,
+    foil:           ef.foil.checked,
+    reverseHolo:    ef.reverseHolo.checked,
+    firstEdition:   ef.firstEdition.checked,
+    conditionNotes: ef.conditionNotes.value,
   };
-  const disc = discounts[cardData.condition] || 1.0;
-  const price = Math.max(0.25, Math.round(base * disc * 0.95 * 100) / 100);
 
-  return {
-    suggestedPrice: price,
-    explanation: `Recalculated for ${cardData.condition} condition`,
-    priceRange: '',
-  };
+  const newPrice = parseFloat(ef.price.value);
+  if (newPrice > 0) {
+    entry.smartPrice = { ...(entry.smartPrice || {}), suggestedPrice: newPrice, explanation: 'Manually set' };
+  }
+
+  closeEdit();
+  renderCardList();
+  showToast('Card updated', 'success');
 }
 
-// ── Post listing ──────────────────────────────────────────────────────────────
+// ── Post selected cards ───────────────────────────────────────────────────────
 async function handlePost() {
-  const price = parseFloat(fields.listingPrice.value);
-  if (!price || price <= 0) {
-    showToast('Enter a valid listing price first', 'error');
+  const checkboxes = document.querySelectorAll('.card-cb');
+  const selected = Array.from(checkboxes)
+    .map((cb, i) => cb.checked ? i : -1)
+    .filter(i => i >= 0);
+
+  if (selected.length === 0) {
+    showToast('Check at least one card to list', 'error');
     return;
   }
 
   const testMode = testModeToggle.checked;
   postBtn.disabled = true;
-  postBtnLabel.textContent = testMode ? 'Generating listing...' : 'Posting to TCGPlayer...';
+  postBtnLabel.textContent = testMode ? 'Generating...' : `Listing ${selected.length}...`;
 
-  const payload = {
-    cardData: getFormData(),
-    pricingData: currentPricingData || {},
-    listingDetails: {
-      price,
-      quantity: parseInt(fields.quantity.value) || 1,
-      notes: fields.notes.value,
-    },
-    testMode,
-  };
+  let successCount = 0;
+  let errorCount = 0;
 
-  try {
-    const resp = await fetch('/api/list', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
+  for (const idx of selected) {
+    const { card, pricing, smartPrice } = identifiedCards[idx];
+    const price = smartPrice?.suggestedPrice;
 
-    const data = await resp.json();
+    if (!price || price <= 0) { errorCount++; continue; }
 
-    if (!resp.ok || !data.success) throw new Error(data.error || 'Post failed');
+    try {
+      const resp = await fetch('/api/list', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cardData: card,
+          pricingData: pricing || {},
+          listingDetails: { price, quantity: 1 },
+          testMode,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) throw new Error(data.error || 'Post failed');
 
-    if (testMode) {
-      showToast(`✓ Test listing generated — ${data.listing.cardName} @ ${data.listing.price}`, 'success');
-      console.log('Test listing:', data.listing);
-    } else {
-      showToast(`✓ Listed on TCGPlayer! ${fields.cardName.value}`, 'success');
+      successCount++;
+      const row = document.getElementById(`card-row-${idx}`);
+      if (row) row.classList.add('row-listed');
+      const cb = document.getElementById(`cb-${idx}`);
+      if (cb) { cb.checked = false; cb.disabled = true; }
+
+    } catch (err) {
+      errorCount++;
+      console.error(`Card ${idx} listing error:`, err.message);
     }
-
-  } catch (err) {
-    showToast('Error: ' + err.message, 'error');
-  } finally {
-    postBtn.disabled = false;
-    postBtnLabel.textContent = 'Post to TCGPlayer';
   }
+
+  postBtn.disabled = false;
+  updatePostButton();
+
+  const suffix = errorCount > 0 ? ` (${errorCount} failed)` : '';
+  const msg = testMode
+    ? `${successCount} test listing${successCount !== 1 ? 's' : ''} generated${suffix}`
+    : `${successCount} card${successCount !== 1 ? 's' : ''} listed!${suffix}`;
+  showToast(msg, successCount > 0 ? 'success' : 'error');
 }
 
 // ── UI helpers ────────────────────────────────────────────────────────────────
@@ -312,55 +309,24 @@ function showSection(name) {
 function resetToCamera() {
   fileInput.value = '';
   previewImg.src = '';
-  currentCardData = null;
-  currentPricingData = null;
+  identifiedCards = [];
+  editingIdx = -1;
+  editPanel.classList.add('hidden');
+  cardListEl.innerHTML = '';
   showSection('camera');
 }
 
 function updateTestModeUI() {
-  const on = testModeToggle.checked;
-  testModeNotice.style.display = on ? 'block' : 'none';
-  postBtnLabel.textContent = on ? 'Generate Test Listing' : 'Post to TCGPlayer';
+  testModeNotice.style.display = testModeToggle.checked ? 'block' : 'none';
 }
 
-function handleConditionChange() {
-  // Visual cue: update condition notes placeholder
-  const condition = fields.condition.value;
-  const hints = {
-    'Near Mint': 'No visible damage',
-    'Lightly Played': 'e.g. Minor whitening on edges',
-    'Moderately Played': 'e.g. Visible edge wear, light scuffs',
-    'Heavily Played': 'e.g. Heavy wear, creases, scuffs',
-    'Damaged': 'e.g. Tears, heavy creases, writing on card',
-  };
-  fields.conditionNotes.placeholder = hints[condition] || '';
-}
-
-function setSelectValue(selectEl, value) {
+function setSelectValue(el, value) {
   if (!value) return;
-  const options = Array.from(selectEl.options);
-  const match = options.find(o =>
+  const match = Array.from(el.options).find(o =>
     o.value.toLowerCase() === value.toLowerCase() ||
     o.text.toLowerCase() === value.toLowerCase()
   );
-  if (match) selectEl.value = match.value;
-}
-
-function getFormData() {
-  return {
-    game:           fields.game.value,
-    cardName:       fields.cardName.value,
-    setName:        fields.setName.value,
-    cardNumber:     fields.cardNumber.value,
-    rarity:         fields.rarity.value,
-    condition:      fields.condition.value,
-    language:       fields.language.value,
-    foil:           fields.foil.checked,
-    reverseHolo:    fields.reverseHolo.checked,
-    firstEdition:   fields.firstEdition.checked,
-    shadowless:     fields.shadowless.checked,
-    conditionNotes: fields.conditionNotes.value,
-  };
+  if (match) el.value = match.value;
 }
 
 let toastTimer = null;

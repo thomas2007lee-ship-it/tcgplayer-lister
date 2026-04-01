@@ -5,7 +5,7 @@ const multer = require('multer');
 const path = require('path');
 const sharp = require('sharp');
 
-const { identifyCard } = require('./src/cardIdentifier');
+const { identifyCards } = require('./src/cardIdentifier');
 const { lookupCardPricing } = require('./src/priceLookup');
 const { calculateSmartPrice, formatPrice, buildListingPayload } = require('./src/pricingEngine');
 const { client: tcgClient } = require('./src/tcgplayer');
@@ -27,23 +27,22 @@ app.use(express.json());
 app.use(express.static('public'));
 
 // ─── POST /api/identify ───────────────────────────────────────────────────────
-// Upload a card photo → Claude Vision identifies it → returns card data
+// Upload a card photo → Claude Vision identifies all cards → returns array
 app.post('/api/identify', upload.single('card'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'No image uploaded' });
     }
 
-    // Resize image to max 1200px (Claude Vision doesn't need more than this for card ID)
     const resized = await sharp(req.file.buffer)
       .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 85 })
       .toBuffer();
 
     const base64 = resized.toString('base64');
-    const cardData = await identifyCard(base64, 'image/jpeg');
+    const result = await identifyCards(base64, 'image/jpeg');
 
-    res.json({ success: true, card: cardData });
+    res.json({ success: true, cards: result.cards, totalFound: result.totalFound });
   } catch (err) {
     console.error('[/api/identify]', err.message);
     res.status(500).json({ error: err.message });
@@ -96,24 +95,39 @@ app.post('/api/analyze', upload.single('card'), async (req, res) => {
 
     const base64 = resized.toString('base64');
 
-    // Step 2: Identify
-    const cardData = await identifyCard(base64, 'image/jpeg');
+    // Step 2: Identify all cards in the photo
+    const { cards, totalFound } = await identifyCards(base64, 'image/jpeg');
 
-    // Step 3: Price lookup
-    const pricing = await lookupCardPricing(cardData);
-    const smartPrice = calculateSmartPrice(pricing, cardData);
+    // Step 3: Price lookup for each card in parallel
+    const cardResults = await Promise.all(cards.map(async (card) => {
+      try {
+        const pricing = await lookupCardPricing(card);
+        const smartPrice = calculateSmartPrice(pricing, card);
+        return {
+          card,
+          pricing: {
+            ...pricing,
+            tcgLowFormatted: formatPrice(pricing.tcgLow),
+            tcgMedianFormatted: formatPrice(pricing.tcgMedian),
+            tcgMarketFormatted: formatPrice(pricing.tcgMarket),
+            tcgHighFormatted: formatPrice(pricing.tcgHigh),
+          },
+          smartPrice,
+        };
+      } catch (pricingErr) {
+        console.error(`[/api/analyze] pricing error for "${card.cardName}":`, pricingErr.message);
+        const emptyPricing = {
+          source: 'error', productId: null, tcgLow: null, tcgMedian: null, tcgMarket: null, tcgHigh: null,
+          tcgLowFormatted: 'N/A', tcgMedianFormatted: 'N/A', tcgMarketFormatted: 'N/A', tcgHighFormatted: 'N/A',
+        };
+        return { card, pricing: emptyPricing, smartPrice: null };
+      }
+    }));
 
     res.json({
       success: true,
-      card: cardData,
-      pricing: {
-        ...pricing,
-        tcgLowFormatted: formatPrice(pricing.tcgLow),
-        tcgMedianFormatted: formatPrice(pricing.tcgMedian),
-        tcgMarketFormatted: formatPrice(pricing.tcgMarket),
-        tcgHighFormatted: formatPrice(pricing.tcgHigh),
-      },
-      smartPrice,
+      cards: cardResults,
+      totalFound,
     });
   } catch (err) {
     console.error('[/api/analyze]', err.message);
@@ -169,7 +183,12 @@ app.post('/api/list', async (req, res) => {
       });
     }
 
-    const result = await tcgClient.createListing(payload);
+    const result = await tcgClient.createListing(pricingData.productId, {
+      condition: cardData.condition,
+      price: parseFloat(listingDetails.price),
+      quantity: parseInt(listingDetails.quantity) || 1,
+      language: cardData.language || 'English',
+    });
 
     res.json({
       success: true,

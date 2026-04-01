@@ -56,45 +56,51 @@
       </div>
     </section>
 
-    <!-- Results Section -->
+    <!-- Review List Section -->
     <section id="resultsSection" class="hidden">
 
-      <!-- Card Identity Panel -->
-      <div class="panel" id="identityPanel">
+      <div class="panel">
         <div class="panel-header">
-          <h2>Card Identified</h2>
-          <span class="confidence-badge" id="confidenceBadge"></span>
+          <h2 id="reviewTitle">Cards Found</h2>
+          <span class="total-value" id="totalValue"></span>
         </div>
+        <p class="review-hint">Review each card, uncheck any that are wrong, then tap List.</p>
 
+        <!-- Card checklist rows (dynamically populated) -->
+        <div id="cardList"></div>
+      </div>
+
+      <!-- Edit Panel (hidden until user taps edit on a card) -->
+      <div class="panel hidden" id="editPanel">
+        <div class="panel-header">
+          <h2>Edit Card</h2>
+          <button id="closeEditBtn" class="btn-icon" title="Close">✕</button>
+        </div>
         <div class="field-grid">
           <div class="field">
             <label>Game</label>
             <select id="fieldGame">
               <option>Pokemon</option>
-              <option>MTG</option>
+              <option>Magic: The Gathering</option>
               <option>Yu-Gi-Oh!</option>
-              <option>Flesh and Blood</option>
-              <option>Lorcana</option>
               <option>One Piece</option>
+              <option>Dragon Ball</option>
+              <option>Lorcana</option>
               <option>Other</option>
             </select>
           </div>
-
           <div class="field full">
             <label>Card Name</label>
-            <input type="text" id="fieldCardName" placeholder="e.g. Charizard" />
+            <input type="text" id="fieldCardName" placeholder="e.g. Charizard ex" />
           </div>
-
           <div class="field full">
             <label>Set / Expansion</label>
-            <input type="text" id="fieldSetName" placeholder="e.g. Scarlet &amp; Violet - Paldea Evolved" />
+            <input type="text" id="fieldSetName" placeholder="e.g. Paldea Evolved" />
           </div>
-
           <div class="field">
             <label>Card Number</label>
-            <input type="text" id="fieldCardNumber" placeholder="e.g. 004/193" />
+            <input type="text" id="fieldCardNumber" placeholder="e.g. 199/193" />
           </div>
-
           <div class="field">
             <label>Rarity</label>
             <select id="fieldRarity">
@@ -102,21 +108,15 @@
               <option>Uncommon</option>
               <option>Rare</option>
               <option>Holo Rare</option>
-              <option>Reverse Holo</option>
               <option>Ultra Rare</option>
               <option>Secret Rare</option>
-              <option>Full Art</option>
-              <option>Alt Art</option>
-              <option>Rainbow Rare</option>
-              <option>Gold Rare</option>
+              <option>Art Rare</option>
+              <option>Special Art Rare</option>
               <option>Illustration Rare</option>
-              <option>Special Illustration Rare</option>
-              <option>Mythic Rare</option>
-              <option>Rare Holo V</option>
-              <option>Rare Holo VMAX</option>
+              <option>Hyper Rare</option>
+              <option>Full Art</option>
             </select>
           </div>
-
           <div class="field">
             <label>Condition</label>
             <select id="fieldCondition">
@@ -127,7 +127,6 @@
               <option>Damaged</option>
             </select>
           </div>
-
           <div class="field">
             <label>Language</label>
             <select id="fieldLanguage">
@@ -142,92 +141,33 @@
               <option>Portuguese</option>
             </select>
           </div>
-
           <div class="field flags-row full">
-            <label class="flag-item">
-              <input type="checkbox" id="fieldFoil" />
-              <span>Foil / Holo</span>
-            </label>
-            <label class="flag-item">
-              <input type="checkbox" id="fieldReverseHolo" />
-              <span>Reverse Holo</span>
-            </label>
-            <label class="flag-item">
-              <input type="checkbox" id="fieldFirstEdition" />
-              <span>1st Edition</span>
-            </label>
-            <label class="flag-item">
-              <input type="checkbox" id="fieldShadowless" />
-              <span>Shadowless</span>
-            </label>
+            <label class="flag-item"><input type="checkbox" id="fieldFoil" /><span>Foil</span></label>
+            <label class="flag-item"><input type="checkbox" id="fieldReverseHolo" /><span>Rev. Holo</span></label>
+            <label class="flag-item"><input type="checkbox" id="fieldFirstEdition" /><span>1st Ed.</span></label>
           </div>
-
-          <div class="field full" id="conditionNotesWrap">
-            <label>Condition Notes <span class="muted">(from photo analysis)</span></label>
-            <textarea id="fieldConditionNotes" rows="2" placeholder="e.g. Minor whitening on two edges"></textarea>
+          <div class="field full">
+            <label>Price ($)</label>
+            <div class="price-input-row">
+              <span class="dollar-sign">$</span>
+              <input type="number" id="fieldEditPrice" step="0.01" min="0.25" placeholder="0.00" />
+            </div>
+          </div>
+          <div class="field full">
+            <label>Condition Notes</label>
+            <textarea id="fieldConditionNotes" rows="2" placeholder="e.g. Minor whitening on edges"></textarea>
           </div>
         </div>
-
-        <button id="refreshPriceBtn" class="btn-secondary">🔄 Refresh Price Lookup</button>
+        <button id="saveEditBtn" class="post-btn" style="margin-top:12px">Save Changes</button>
       </div>
 
-      <!-- Pricing Panel -->
-      <div class="panel" id="pricingPanel">
-        <div class="panel-header">
-          <h2>TCGPlayer Pricing</h2>
-          <span class="source-badge" id="sourceBadge"></span>
-        </div>
-
-        <div class="price-grid">
-          <div class="price-cell">
-            <span class="price-label">Low</span>
-            <span class="price-value" id="priceLow">—</span>
-          </div>
-          <div class="price-cell highlight">
-            <span class="price-label">Median</span>
-            <span class="price-value" id="priceMedian">—</span>
-          </div>
-          <div class="price-cell">
-            <span class="price-label">Market</span>
-            <span class="price-value" id="priceMarket">—</span>
-          </div>
-          <div class="price-cell">
-            <span class="price-label">High</span>
-            <span class="price-value" id="priceHigh">—</span>
-          </div>
-        </div>
-
-        <div class="suggested-price-wrap">
-          <label>Your Listing Price</label>
-          <div class="price-input-row">
-            <span class="dollar-sign">$</span>
-            <input type="number" id="listingPrice" step="0.01" min="0.25" placeholder="0.00" />
-          </div>
-          <div class="price-explanation" id="priceExplanation"></div>
-        </div>
-
-        <div class="field full" style="margin-top: 12px;">
-          <label>Quantity</label>
-          <input type="number" id="fieldQuantity" value="1" min="1" max="99" style="width:80px" />
-        </div>
-
-        <div class="field full">
-          <label>Notes for Buyer <span class="muted">(optional)</span></label>
-          <textarea id="fieldNotes" rows="2" placeholder="e.g. Ships in sleeve and toploader. Near mint condition."></textarea>
-        </div>
-
-        <div id="tcgUrlWrap" style="display:none">
-          <a id="tcgUrl" href="#" target="_blank" class="tcg-link">View on TCGPlayer →</a>
-        </div>
-      </div>
-
-      <!-- Post Button -->
+      <!-- List All Button -->
       <div class="post-wrap">
         <div id="testModeNotice" class="test-notice">
-          🧪 Test Mode ON — listing will not be posted
+          🧪 Test Mode ON — listings will not be posted
         </div>
         <button id="postBtn" class="post-btn">
-          <span id="postBtnLabel">Post to TCGPlayer</span>
+          <span id="postBtnLabel">List All Selected</span>
         </button>
       </div>
 
