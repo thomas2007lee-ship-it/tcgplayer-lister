@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f1117" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>TCGPlayer Lister</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <div id="app">
+
+    <!-- Header -->
+    <header>
+      <div class="header-inner">
+        <div class="logo">
+          <span class="logo-icon">🃏</span>
+          <span class="logo-text">TCGLister</span>
+        </div>
+        <label class="toggle-wrap" title="Test mode — generate listing without posting">
+          <span class="toggle-label">Test</span>
+          <div class="toggle">
+            <input type="checkbox" id="testMode" checked />
+            <span class="slider"></span>
+          </div>
+        </label>
+      </div>
+    </header>
+
+    <!-- Camera Section -->
+    <section id="cameraSection">
+      <label id="cameraBtn" for="fileInput" class="camera-btn">
+        <div class="camera-icon">📷</div>
+        <div class="camera-text">Snap a Card</div>
+        <div class="camera-sub">Tap to take a photo or choose from gallery</div>
+      </label>
+      <input type="file" id="fileInput" accept="image/*" capture="environment" style="display:none" />
+    </section>
+
+    <!-- Preview Section (hidden until photo taken) -->
+    <section id="previewSection" class="hidden">
+      <div class="preview-wrap">
+        <img id="previewImg" src="" alt="Card preview" />
+        <button id="retakeBtn" class="retake-btn">↩ Retake</button>
+      </div>
+    </section>
+
+    <!-- Loading State -->
+    <section id="loadingSection" class="hidden">
+      <div class="loading-card">
+        <div class="spinner"></div>
+        <div id="loadingMsg" class="loading-msg">Analyzing card...</div>
+        <div class="loading-steps" id="loadingSteps"></div>
+      </div>
+    </section>
+
+    <!-- Results Section -->
+    <section id="resultsSection" class="hidden">
+
+      <!-- Card Identity Panel -->
+      <div class="panel" id="identityPanel">
+        <div class="panel-header">
+          <h2>Card Identified</h2>
+          <span class="confidence-badge" id="confidenceBadge"></span>
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label>Game</label>
+            <select id="fieldGame">
+              <option>Pokemon</option>
+              <option>MTG</option>
+              <option>Yu-Gi-Oh!</option>
+              <option>Flesh and Blood</option>
+              <option>Lorcana</option>
+              <option>One Piece</option>
+              <option>Other</option>
+            </select>
+          </div>
+
+          <div class="field full">
+            <label>Card Name</label>
+            <input type="text" id="fieldCardName" placeholder="e.g. Charizard" />
+          </div>
+
+          <div class="field full">
+            <label>Set / Expansion</label>
+            <input type="text" id="fieldSetName" placeholder="e.g. Scarlet &amp; Violet - Paldea Evolved" />
+          </div>
+
+          <div class="field">
+            <label>Card Number</label>
+            <input type="text" id="fieldCardNumber" placeholder="e.g. 004/193" />
+          </div>
+
+          <div class="field">
+            <label>Rarity</label>
+            <select id="fieldRarity">
+              <option>Common</option>
+              <option>Uncommon</option>
+              <option>Rare</option>
+              <option>Holo Rare</option>
+              <option>Reverse Holo</option>
+              <option>Ultra Rare</option>
+              <option>Secret Rare</option>
+              <option>Full Art</option>
+              <option>Alt Art</option>
+              <option>Rainbow Rare</option>
+              <option>Gold Rare</option>
+              <option>Illustration Rare</option>
+              <option>Special Illustration Rare</option>
+              <option>Mythic Rare</option>
+              <option>Rare Holo V</option>
+              <option>Rare Holo VMAX</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label>Condition</label>
+            <select id="fieldCondition">
+              <option>Near Mint</option>
+              <option>Lightly Played</option>
+              <option>Moderately Played</option>
+              <option>Heavily Played</option>
+              <option>Damaged</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label>Language</label>
+            <select id="fieldLanguage">
+              <option>English</option>
+              <option>Japanese</option>
+              <option>Korean</option>
+              <option>Chinese</option>
+              <option>French</option>
+              <option>German</option>
+              <option>Italian</option>
+              <option>Spanish</option>
+              <option>Portuguese</option>
+            </select>
+          </div>
+
+          <div class="field flags-row full">
+            <label class="flag-item">
+              <input type="checkbox" id="fieldFoil" />
+              <span>Foil / Holo</span>
+            </label>
+            <label class="flag-item">
+              <input type="checkbox" id="fieldReverseHolo" />
+              <span>Reverse Holo</span>
+            </label>
+            <label class="flag-item">
+              <input type="checkbox" id="fieldFirstEdition" />
+              <span>1st Edition</span>
+            </label>
+            <label class="flag-item">
+              <input type="checkbox" id="fieldShadowless" />
+              <span>Shadowless</span>
+            </label>
+          </div>
+
+          <div class="field full" id="conditionNotesWrap">
+            <label>Condition Notes <span class="muted">(from photo analysis)</span></label>
+            <textarea id="fieldConditionNotes" rows="2" placeholder="e.g. Minor whitening on two edges"></textarea>
+          </div>
+        </div>
+
+        <button id="refreshPriceBtn" class="btn-secondary">🔄 Refresh Price Lookup</button>
+      </div>
+
+      <!-- Pricing Panel -->
+      <div class="panel" id="pricingPanel">
+        <div class="panel-header">
+          <h2>TCGPlayer Pricing</h2>
+          <span class="source-badge" id="sourceBadge"></span>
+        </div>
+
+        <div class="price-grid">
+          <div class="price-cell">
+            <span class="price-label">Low</span>
+            <span class="price-value" id="priceLow">—</span>
+          </div>
+          <div class="price-cell highlight">
+            <span class="price-label">Median</span>
+            <span class="price-value" id="priceMedian">—</span>
+          </div>
+          <div class="price-cell">
+            <span class="price-label">Market</span>
+            <span class="price-value" id="priceMarket">—</span>
+          </div>
+          <div class="price-cell">
+            <span class="price-label">High</span>
+            <span class="price-value" id="priceHigh">—</span>
+          </div>
+        </div>
+
+        <div class="suggested-price-wrap">
+          <label>Your Listing Price</label>
+          <div class="price-input-row">
+            <span class="dollar-sign">$</span>
+            <input type="number" id="listingPrice" step="0.01" min="0.25" placeholder="0.00" />
+          </div>
+          <div class="price-explanation" id="priceExplanation"></div>
+        </div>
+
+        <div class="field full" style="margin-top: 12px;">
+          <label>Quantity</label>
+          <input type="number" id="fieldQuantity" value="1" min="1" max="99" style="width:80px" />
+        </div>
+
+        <div class="field full">
+          <label>Notes for Buyer <span class="muted">(optional)</span></label>
+          <textarea id="fieldNotes" rows="2" placeholder="e.g. Ships in sleeve and toploader. Near mint condition."></textarea>
+        </div>
+
+        <div id="tcgUrlWrap" style="display:none">
+          <a id="tcgUrl" href="#" target="_blank" class="tcg-link">View on TCGPlayer →</a>
+        </div>
+      </div>
+
+      <!-- Post Button -->
+      <div class="post-wrap">
+        <div id="testModeNotice" class="test-notice">
+          🧪 Test Mode ON — listing will not be posted
+        </div>
+        <button id="postBtn" class="post-btn">
+          <span id="postBtnLabel">Post to TCGPlayer</span>
+        </button>
+      </div>
+
+    </section>
+
+    <!-- Result Toast -->
+    <div id="toast" class="toast hidden"></div>
+
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
